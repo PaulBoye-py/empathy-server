@@ -61,6 +61,9 @@ const {
 } = require('./utils/logger');
 const { startKeepAlive } = require('./jobs/keepAliveJob');
 const healthRoutes = require('./routes/health');
+const { initAccessModels } = require('./models/access');
+const { requirePermission } = require('./middleware/access');
+const accessRoutes = require('./routes/accessRoutes');
 
 // Request logging middleware (add early)
 app.use(requestLogger);
@@ -152,22 +155,36 @@ app.use(cors(corsOptions));
 // Admin-only endpoints. These routers are shared with public endpoints the
 // website needs (booking create, payment verify, promo lookup by name), so
 // the guards live here in one place rather than in each router.
+//
+// Each admin endpoint needs a specific permission. Signed-in people get their
+// permissions from their role (Cognito login) or full access (old login, until
+// LEGACY_LOGIN_ENABLED=false). Changes are written to the activity log.
+initAccessModels(therapistConnection)
 const { userExtractor } = middleware(therapistConnection)
-const adminOnly = [userExtractor, (req, res, next) =>
-  req.user ? next() : res.status(401).json({ error: 'token missing or invalid' })]
+const allow = (permission) => [userExtractor, requirePermission(permission)]
 
-app.post('/api/v1/auth/register', adminOnly)
-app.post('/api/v1/users/upload', adminOnly)
-app.get('/api/v1/booking/bookings', adminOnly)
-app.get('/api/v1/promo/promo_codes', adminOnly)
-app.get('/api/v1/promo/promo_codes/by_status/:status', adminOnly)
-app.get('/api/v1/promo/promo_codes/:id', adminOnly)
-app.get('/api/v1/payment/listPayment', adminOnly)
-app.post('/api/v1/payment/monitor', adminOnly)
-app.use('/api/v1/payment/summary', adminOnly)
-app.use('/api/v1/payment/cron', adminOnly)
-app.post('/api/v1/payment/squad/summary/trigger', adminOnly)
-app.post('/api/health/keep-alive/*', adminOnly)
+app.post('/api/v1/auth/register', allow('users.manage'))
+app.post('/api/v1/users/upload', allow('therapists.edit'))
+app.get('/api/v1/booking/bookings', allow('bookings.view'))
+app.get('/api/v1/promo/promo_codes', allow('promos.view'))
+app.get('/api/v1/promo/promo_codes/by_status/:status', allow('promos.view'))
+app.get('/api/v1/promo/promo_codes/:id', allow('promos.view'))
+app.post('/api/v1/promo/promo_codes', allow('promos.edit'))
+app.put('/api/v1/promo/promo_codes/:id', allow('promos.edit'))
+app.delete('/api/v1/promo/promo_codes/:id', allow('promos.delete'))
+app.post('/api/v1/professionals/mongo/therapists', allow('therapists.edit'))
+app.put('/api/v1/professionals/mongo/therapists/:id', allow('therapists.edit'))
+app.delete('/api/v1/professionals/mongo/therapists/:id', allow('therapists.delete'))
+app.put('/api/v1/config/settings/:key', allow('settings.edit'))
+app.get('/api/v1/payment/listPayment', allow('payments.view'))
+app.post('/api/v1/payment/monitor', allow('payments.view'))
+app.use('/api/v1/payment/summary', allow('payments.view'))
+app.use('/api/v1/payment/cron', allow('settings.edit'))
+app.post('/api/v1/payment/squad/summary/trigger', allow('payments.view'))
+app.post('/api/health/keep-alive/*', allow('settings.edit'))
+
+// Users & Access (staff, roles, activity log) for the dashboard
+app.use('/api/v1/access', userExtractor, accessRoutes)
 
 // app.use('/api/v1/professionals', sqlRoutes);
 
