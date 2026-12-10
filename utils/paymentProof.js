@@ -179,6 +179,7 @@ async function allowWithPaymentProof(req, reference, endpoint) {
 }
 
 module.exports = {
+  REFERENCE_PATTERN,
   isEnforcing,
   isInternalRequest,
   requireInternal,

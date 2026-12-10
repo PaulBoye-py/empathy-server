@@ -4,7 +4,20 @@ const { Squad, SquadError } = require('@padar-labs/squad-ts');
 const { sendPaymentStatusNotification, sendCustomerFollowUpEmail } = require('../utils/emailService');
 const { reportError } = require('../middleware/errorReporting');
 const { paymentLogger, logError } = require('../utils/logger');
-const { claimAction } = require('../utils/paymentProof');
+const { claimAction, REFERENCE_PATTERN } = require('../utils/paymentProof');
+
+// The verify endpoint is public, so failed lookups must not be able to flood
+// the team's inbox: email at most once per reference and 10 per hour overall.
+// Everything is still written to the logs.
+const VERIFY_ERROR_EMAILS_PER_HOUR = 10;
+let verifyErrorWindow = { start: Date.now(), count: 0 };
+function withinVerifyErrorEmailLimit() {
+  if (Date.now() - verifyErrorWindow.start > 60 * 60 * 1000) {
+    verifyErrorWindow = { start: Date.now(), count: 0 };
+  }
+  verifyErrorWindow.count += 1;
+  return verifyErrorWindow.count <= VERIFY_ERROR_EMAILS_PER_HOUR;
+}
 
 const listPayments = async (req, res) => {
   const { page = 1, perPage = 100 } = req.query;
@@ -54,10 +67,10 @@ const verifyPayment = async (req, res) => {
   const { reference } = req.params;
   try {
     
-    if (!reference) {
+    if (!reference || !REFERENCE_PATTERN.test(reference)) {
       return res.status(400).json({
         success: false,
-        message: 'Payment reference is required'
+        message: 'A valid payment reference is required'
       });
     }
 
@@ -150,13 +163,23 @@ const verifyPayment = async (req, res) => {
       error: errorMessage
     });
 
-    reportError('Payment Verification Error', error, {
-      operation: 'verifyPayment',
-      reference: req.params.reference
-    }).catch(reportingError => paymentLogger.error('Failed to report payment verification error', {
-      reference,
-      error: reportingError.message
-    }));
+    let firstForReference = true;
+    try {
+      firstForReference = await claimAction(String(reference), 'report-verify-error');
+    } catch (claimError) {
+      paymentLogger.warn('Could not record error-report claim', { reference, error: claimError.message });
+    }
+    if (firstForReference && withinVerifyErrorEmailLimit()) {
+      reportError('Payment Verification Error', error, {
+        operation: 'verifyPayment',
+        reference
+      }).catch(reportingError => paymentLogger.error('Failed to report payment verification error', {
+        reference,
+        error: reportingError.message
+      }));
+    } else {
+      paymentLogger.warn('Payment verification error email suppressed (repeat reference or hourly limit reached)', { reference });
+    }
 
     res.status(500).json({
       success: false,
