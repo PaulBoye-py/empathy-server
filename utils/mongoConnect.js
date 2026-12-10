@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 
 // MongoDB connection URI
 const mongoURI = process.env.MONGODB_URI
-console.log('mongo uri', mongoURI)
+// Never log the URI itself: it contains the database password.
 
 // Connect to MongoDB
 mongoose.connect(mongoURI)

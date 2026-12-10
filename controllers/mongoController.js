@@ -45,7 +45,8 @@ saveNewBooking: async (bookingDetails) => {
 // from the public checkout without auth.
 attachReceipt: async ({ paymentReference, receiptUrl }) => {
   if (typeof paymentReference !== 'string' || !paymentReference ||
-      typeof receiptUrl !== 'string' || !/^https:\/\/[a-z0-9.-]+\.s3\.[a-z0-9-]+\.amazonaws\.com\/.+\.pdf$/i.test(receiptUrl)) {
+      typeof receiptUrl !== 'string' || !receiptUrl.startsWith(`https://${process.env.RECEIPT_S3_BUCKET || 'empathy-space-assets'}.s3.`) ||
+      !/^https:\/\/[a-z0-9.-]+\.s3\.[a-z0-9-]+\.amazonaws\.com\/.+\.pdf$/i.test(receiptUrl)) {
     return { success: false, status: 400, message: 'Invalid paymentReference or receiptUrl.' };
   }
 

@@ -1,6 +1,8 @@
 const express = require('express');
 const router = express.Router();
 const mongoController = require('../controllers/mongoController');
+const Booking = require('../models/mongoModels');
+const { allowWithPaymentProof } = require('../utils/paymentProof');
 
 router.post('/booking', async (req, res) => {
   const allowedOrigins = [
@@ -28,6 +30,23 @@ router.post('/booking', async (req, res) => {
 
   try {
     const { firstName, lastName, email, meetingType, location, therapistName, appointmentDate, receiptUrl, paymentReference, packageName } = req.body;
+
+    // Public endpoint (called from the checkout in the browser): require a
+    // successful Paystack/Squad payment, or the internal server key.
+    const gate = await allowWithPaymentProof(req, paymentReference, 'POST /booking');
+    if (!gate.allowed) {
+      return res.status(402).json({ success: false, status: 402, message: 'A successful payment is required to create a booking.' });
+    }
+
+    // The payment widget can report success more than once for one payment.
+    // One payment = one booking: repeat calls return success without duplicating.
+    if (typeof paymentReference === 'string' && paymentReference) {
+      const existing = await Booking.findOne({ paymentReference }).select('_id').lean();
+      if (existing) {
+        return res.status(200).json({ success: true, status: 200, duplicate: true, message: 'Booking already recorded for this payment.' });
+      }
+    }
+
     const bookingDetails = {
       firstName,
       lastName,
