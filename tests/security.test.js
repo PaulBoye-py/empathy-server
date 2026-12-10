@@ -198,3 +198,11 @@ test('verifyPayment: no customer details returned; team notified once per paymen
   for (const leak of ['c@x.com', 'Secret', '4081']) assert.equal(txt.includes(leak), false, `leaked ${leak}`);
   assert.equal(notifications.length, 1);
 });
+
+test('verifyPayment: provider error is handled and reported, not a crash in the error handler', async () => {
+  providers = { 'api.paystack.co': () => { const e = new Error('Paystack down'); e.response = { status: 503, data: 'down' }; throw e; } };
+  const { verifyPayment } = require(path.join(SRV, 'controllers/paystack.js'));
+  let code, body;
+  await verifyPayment({ params: { reference: 'ref_err_1' } }, { status(c) { code = c; return this; }, json(b) { body = b; } });
+  assert.equal(code, 500); assert.equal(body.success, false);
+});

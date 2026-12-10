@@ -49,8 +49,10 @@ const listPayments = async (req, res) => {
 
 
 const verifyPayment = async (req, res) => {
+  // Declared outside the try so the catch block can log/report it too
+  // (it used to throw "reference is not defined" inside the catch).
+  const { reference } = req.params;
   try {
-    const { reference } = req.params;
     
     if (!reference) {
       return res.status(400).json({
