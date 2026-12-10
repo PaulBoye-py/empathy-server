@@ -53,11 +53,20 @@ if (!fs.existsSync(logsDir)) {
   fs.mkdirSync(logsDir, { recursive: true });
 }
 
+// Strip personal data and secrets from every log entry, whatever wrote it.
+const { redact } = require('./redact');
+const redactFormat = winston.format((info) => {
+  const symbols = Object.getOwnPropertySymbols(info).map((sym) => [sym, info[sym]]);
+  const clean = redact({ ...info });
+  for (const [sym, val] of symbols) clean[sym] = typeof val === 'string' ? redact(val) : val;
+  return clean;
+});
+
 // Logger configuration
 const logger = winston.createLogger({
   level: process.env.LOG_LEVEL || (process.env.NODE_ENV === 'development' ? 'debug' : 'info'),
   levels: logLevels,
-  format: fileFormat,
+  format: winston.format.combine(redactFormat(), fileFormat),
   defaultMeta: { 
     service: 'therapy-hub-backend',
     environment: process.env.NODE_ENV || 'development'
