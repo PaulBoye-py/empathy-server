@@ -177,6 +177,9 @@ app.use('/api/v1/promo', promoCodeController(therapistConnection))
 
 app.use('/api/v1/booking', mongoRoutes);
 
+// Internal-only payment check used by the website's server routes
+app.use('/api/v1/payment/proof', require('./routes/paymentProofRoute'));
+
 app.use('/api/v1/payment', paystackRoutes);
 
 app.use('/api/v1/payment/squad', squadRoute);

@@ -4,6 +4,7 @@ const { Squad, SquadError } = require('@padar-labs/squad-ts');
 const { sendPaymentStatusNotification, sendCustomerFollowUpEmail } = require('../utils/emailService');
 const { reportError } = require('../middleware/errorReporting');
 const { paymentLogger, logError } = require('../utils/logger');
+const { claimAction } = require('../utils/paymentProof');
 
 const listPayments = async (req, res) => {
   const { page = 1, perPage = 100 } = req.query;
@@ -87,13 +88,33 @@ const verifyPayment = async (req, res) => {
       customerEmail: data.customer?.email
     });
 
+    // This endpoint is public and references are guessable, so only return
+    // what the checkout needs — never the customer's name, email or card info.
     const responsePayload = {
       success: data.status === 'success',
       message: data.status === 'success' ? 'Payment verified successfully' : 'Payment verification failed',
-      data
+      data: {
+        status: data.status,
+        reference: data.reference,
+        amount: data.amount,
+        currency: data.currency,
+        paid_at: data.paid_at,
+      }
     };
 
     res.status(200).json(responsePayload);
+
+    // Notify the team once per payment outcome, not on every call.
+    let firstNotification = true;
+    try {
+      firstNotification = await claimAction(String(reference), `notify-${data.status}`);
+    } catch (claimError) {
+      paymentLogger.warn('Could not record notification claim — notifying anyway', { reference, error: claimError.message });
+    }
+    if (!firstNotification) {
+      paymentLogger.info('Payment notification already sent — skipping', { reference, status: data.status });
+      return;
+    }
 
     if (data.status !== 'success') {
       sendPaymentStatusNotification(data, data.status, sessionData)
