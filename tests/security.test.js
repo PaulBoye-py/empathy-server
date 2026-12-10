@@ -187,7 +187,8 @@ test('login: 5 wrong passwords lock that email for 15 minutes, even with the rig
 // ── Public verifyPayment ─────────────────────────────────────────────────────
 const notifications = [];
 stub('utils/emailService.js', { sendPaymentStatusNotification: async (d, s) => notifications.push(s), sendCustomerFollowUpEmail: async () => {} });
-stub('middleware/errorReporting.js', { reportError: async () => {} });
+const errorReports = [];
+stub('middleware/errorReporting.js', { reportError: async (type, err, ctx) => { errorReports.push(ctx?.reference); } });
 test('verifyPayment: no customer details returned; team notified once per payment', async () => {
   providers = { 'api.paystack.co': () => paystackOk('ref_pub_1') };
   const { verifyPayment } = require(path.join(SRV, 'controllers/paystack.js'));
@@ -197,4 +198,33 @@ test('verifyPayment: no customer details returned; team notified once per paymen
   const txt = JSON.stringify(a.body);
   for (const leak of ['c@x.com', 'Secret', '4081']) assert.equal(txt.includes(leak), false, `leaked ${leak}`);
   assert.equal(notifications.length, 1);
+});
+
+test('verifyPayment: provider error is handled and reported, not a crash in the error handler', async () => {
+  providers = { 'api.paystack.co': () => { const e = new Error('Paystack down'); e.response = { status: 503, data: 'down' }; throw e; } };
+  const { verifyPayment } = require(path.join(SRV, 'controllers/paystack.js'));
+  let code, body;
+  await verifyPayment({ params: { reference: 'ref_err_1' } }, { status(c) { code = c; return this; }, json(b) { body = b; } });
+  assert.equal(code, 500); assert.equal(body.success, false);
+});
+
+test('verifyPayment: malformed reference rejected without calling Paystack or emailing', async () => {
+  let called = false; providers = { '': () => { called = true; } };
+  const { verifyPayment } = require(path.join(SRV, 'controllers/paystack.js'));
+  const before = errorReports.length;
+  for (const bad of ['abc', '../../etc', 'a b c d e f', 'x'.repeat(101)]) {
+    let code; await verifyPayment({ params: { reference: bad } }, { status(c) { code = c; return this; }, json() {} });
+    assert.equal(code, 400);
+  }
+  assert.equal(called, false); assert.equal(errorReports.length, before);
+});
+test('verifyPayment: error emails capped — once per reference, at most 10 per hour', async () => {
+  providers = {}; // every reference "not found"
+  const { verifyPayment } = require(path.join(SRV, 'controllers/paystack.js'));
+  const call = (ref) => verifyPayment({ params: { reference: ref } }, { status() { return this; }, json() {} });
+  const start = errorReports.length;
+  await call('ref_same_1'); await call('ref_same_1'); await call('ref_same_1');
+  assert.equal(errorReports.length - start, 1, 'same reference reported once');
+  for (let i = 0; i < 30; i++) await call(`ref_flood_${i}`);
+  assert.ok(errorReports.length <= 10, `at most 10 emails per hour, got ${errorReports.length}`);
 });
