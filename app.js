@@ -186,6 +186,9 @@ app.post('/api/health/keep-alive/*', allow('settings.edit'))
 // Users & Access (staff, roles, activity log) for the dashboard
 app.use('/api/v1/access', userExtractor, accessRoutes)
 
+// Booking management: offline bookings, stages, sessions (permission per route)
+app.use('/api/v1/booking/admin', userExtractor, require('./routes/bookingAdminRoutes')(therapistConnection))
+
 // app.use('/api/v1/professionals', sqlRoutes);
 
 app.use('/api/v1/professionals', therapistsController(therapistConnection))
