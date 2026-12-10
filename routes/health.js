@@ -115,6 +115,11 @@ router.get('/detailed', (req, res) => {
 });
 
 // Keep-alive status endpoint
+// Sign-in configuration check (public: pool and client IDs are not secrets)
+router.get('/auth', (req, res) => {
+  res.json(require('../utils/cognito').configSummary());
+});
+
 router.get('/keep-alive', (req, res) => {
   try {
     const status = getKeepAliveStatus();

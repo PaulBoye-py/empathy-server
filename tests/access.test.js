@@ -267,3 +267,20 @@ test('old login keeps full access until LEGACY_LOGIN_ENABLED=false', async () =>
   assert.equal((await call('GET', '/api/v1/payment/listPayment', token(BOSS))).status, 200, 'Cognito unaffected');
   delete process.env.LEGACY_LOGIN_ENABLED;
 });
+
+test('settings pasted with spaces/quotes still work; health check reports config', async () => {
+  const cog = require(path.join(SRV, 'utils/cognito.js'));
+  process.env.COGNITO_CLIENT_ID = `  "${CLIENT}" `;
+  process.env.COGNITO_USER_POOL_ID = `'${POOL}'`;
+  assert.equal(cog.looksLikeCognitoToken(token(BOSS)), true);
+  const s = cog.configSummary();
+  assert.deepEqual([s.configured, s.userPoolId, s.clientId], [true, POOL, CLIENT]);
+  process.env.COGNITO_CLIENT_ID = CLIENT; process.env.COGNITO_USER_POOL_ID = POOL;
+});
+
+test('Cognito token with server Cognito settings missing: refused (not mistaken for old login)', async () => {
+  delete process.env.COGNITO_CLIENT_ID;
+  const res = await call('GET', '/api/v1/access/me', token(BOSS));
+  assert.equal(res.status, 401);
+  process.env.COGNITO_CLIENT_ID = CLIENT;
+});

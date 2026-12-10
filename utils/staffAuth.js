@@ -16,7 +16,7 @@ async function findStaffBySub(sub) {
  * be invited from the dashboard.
  */
 async function bootstrapAdmin(sub) {
-  const bootstrapEmail = (process.env.BOOTSTRAP_ADMIN_EMAIL || '').trim().toLowerCase();
+  const bootstrapEmail = (process.env.BOOTSTRAP_ADMIN_EMAIL || '').trim().replace(/^['"]|['"]$/g, '').trim().toLowerCase();
   if (!bootstrapEmail) return null;
 
   const { Staff, Role } = accessModels();
