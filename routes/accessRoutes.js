@@ -147,6 +147,9 @@ router.post('/staff', requirePermission('users.manage'), async (req, res) => {
   } catch (err) {
     if (err.name === 'UsernameExistsException') return res.status(409).json({ error: 'This email already has a sign-in account. Ask an administrator to link it.' });
     console.error('Cognito invite failed:', err.name, err.message);
+    if (err.name === 'AccessDeniedException' || err.name === 'CredentialsProviderError') {
+      return res.status(503).json({ error: 'The server is not yet allowed to manage sign-in accounts (App Runner instance role).' });
+    }
     return res.status(502).json({ error: 'Could not send the invitation. Please try again.' });
   }
 

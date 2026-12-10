@@ -13,6 +13,7 @@ const {
   AdminUserGlobalSignOutCommand,
   AdminGetUserCommand,
 } = require('@aws-sdk/client-cognito-identity-provider');
+const { fromHttp } = require('@aws-sdk/credential-provider-http');
 
 const poolId = () => process.env.COGNITO_USER_POOL_ID;
 const region = () => process.env.COGNITO_REGION || 'us-east-1';
@@ -47,7 +48,20 @@ async function verifyAccessToken(token) {
 }
 
 let client = null;
-const idp = () => (client ||= new CognitoIdentityProviderClient({ region: region() }));
+// Use the App Runner instance role's short-lived credentials. The default AWS
+// credential chain would pick AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY first
+// (the S3 upload IAM user), which must not be given Cognito permissions.
+// Locally (no container credentials), fall back to the default chain.
+function idp() {
+  if (client) return client;
+  const onAppRunner = !!(process.env.AWS_CONTAINER_CREDENTIALS_FULL_URI || process.env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI);
+  console.log(`[cognito] admin API credentials: ${onAppRunner ? 'instance role' : 'default chain (no instance role detected)'}`);
+  client = new CognitoIdentityProviderClient({
+    region: region(),
+    ...(onAppRunner ? { credentials: fromHttp({}) } : {}),
+  });
+  return client;
+}
 const attr = (attrs, name) => (attrs || []).find((a) => a.Name === name)?.Value || null;
 
 /** Create a Cognito user and email them a temporary password. Returns their sub. */
