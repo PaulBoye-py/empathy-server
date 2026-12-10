@@ -15,16 +15,19 @@ const {
 } = require('@aws-sdk/client-cognito-identity-provider');
 const { fromHttp } = require('@aws-sdk/credential-provider-http');
 
-const poolId = () => process.env.COGNITO_USER_POOL_ID;
-const region = () => process.env.COGNITO_REGION || 'us-east-1';
-const isConfigured = () => !!(process.env.COGNITO_USER_POOL_ID && process.env.COGNITO_CLIENT_ID);
+// Tolerate stray spaces or quotes pasted into the hosting console.
+const env = (name) => (process.env[name] || '').trim().replace(/^['"]|['"]$/g, '').trim();
+const poolId = () => env('COGNITO_USER_POOL_ID');
+const clientId = () => env('COGNITO_CLIENT_ID');
+const region = () => env('COGNITO_REGION') || 'us-east-1';
+const isConfigured = () => !!(poolId() && clientId());
 
 let verifier = null;
 function getVerifier() {
   if (!verifier) {
     verifier = CognitoJwtVerifier.create({
       userPoolId: poolId(),
-      clientId: process.env.COGNITO_CLIENT_ID,
+      clientId: clientId(),
       tokenUse: 'access',
     });
   }
@@ -93,7 +96,20 @@ async function enableUser(sub) {
   await idp().send(new AdminEnableUserCommand({ UserPoolId: poolId(), Username: sub }));
 }
 
+/** Public, non-secret summary for the health check (IDs are public identifiers). */
+function configSummary() {
+  return {
+    configured: isConfigured(),
+    region: region(),
+    userPoolId: poolId() || null,
+    clientId: clientId() || null,
+    bootstrapAdminSet: !!env('BOOTSTRAP_ADMIN_EMAIL'),
+    legacyLogin: process.env.LEGACY_LOGIN_ENABLED === 'false' ? 'off' : 'on',
+  };
+}
+
 module.exports = {
+  configSummary,
   isConfigured, looksLikeCognitoToken, verifyAccessToken, getVerifier,
   inviteUser, getUserEmail, disableUser, enableUser,
 };

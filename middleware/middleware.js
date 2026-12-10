@@ -27,6 +27,8 @@ module.exports = (connection) => {
             try {
                 claims = await cognito.verifyAccessToken(token);
             } catch (error) {
+                // Never log the token itself — only why it was refused.
+                console.error('Cognito token rejected:', error.name, error.message);
                 return response.status(401).json({ error: 'token invalid' });
             }
             try {
@@ -52,6 +54,18 @@ module.exports = (connection) => {
 
         // Old dashboard login (email + password JWT). Keeps full access, as
         // before, until LEGACY_LOGIN_ENABLED=false switches it off.
+        // A token that is clearly from Cognito but didn't match our settings
+        // (e.g. COGNITO_* env missing) — say so in the logs instead of failing silently.
+        if (token && token.split('.').length === 3) {
+            try {
+                const p = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+                if (typeof p.iss === 'string' && p.iss.includes('cognito-idp')) {
+                    console.error('Cognito token refused: server Cognito settings do not match token issuer', { configured: cognito.isConfigured(), tokenIssuer: p.iss });
+                    return response.status(401).json({ error: 'token invalid' });
+                }
+            } catch { /* not a JWT we can read — fall through to the old login check */ }
+        }
+
         if (token && process.env.LEGACY_LOGIN_ENABLED === 'false') {
             return response.status(401).json({ error: 'Please sign in again with the new login.' });
         }
