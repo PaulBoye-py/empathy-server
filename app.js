@@ -135,7 +135,10 @@ usersConnection.on('error', (error) => {
 });
 
 // Middleware for request logging (Morgan)
-app.use(morgan('combined')); // Log incoming requests
+// Request log without query strings (they can contain emails or names from
+// dashboard searches) and without referrer/user-agent.
+morgan.token('path', (req) => (req.originalUrl || req.url || '').split('?')[0]);
+app.use(morgan(':remote-addr :method :path :status :res[content-length] - :response-time ms'));
 
 // app.use(loggerMiddleware);
 
